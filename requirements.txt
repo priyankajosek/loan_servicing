@@ -1,0 +1,31 @@
+langchain>=0.3.0
+langchain-core>=1.0.0
+langchain-google-genai>=4.2.2
+langchain-groq>=0.3.0
+python-dotenv>=1.2.2
+streamlit>=1.57.0
+ipykernel>=7.2.0
+notebook>=7.5.6
+langchain-chroma>=1.1.0
+langchain-huggingface>=1.2.2
+chromadb>=1.5.9
+sentence-transformers>=5.5.0
+pandas>=3.0.2
+fpdf2>=2.8.7
+pypdf>=6.11.0
+langchain-community>=0.4.1
+langchain-text-splitters>=1.1.2
+pillow>=12.2.0
+# Intel Mac: PyTorch stopped Intel-Mac builds at torch 2.2.2 / torchvision 0.17.2
+torchvision==0.17.2
+torch==2.2.2
+numpy<2
+transformers<5
+pyarrow<24  # newer pyarrow needs numpy 2, which torch 2.2 (Intel Mac) cannot use
+pyjwt
+python-jose[cryptography]
+fastapi
+uvicorn[standard]
+# Intel Mac: newest versions have no prebuilt wheels and fail to compile
+cryptography==48.0.1
+bcrypt==5.0.0

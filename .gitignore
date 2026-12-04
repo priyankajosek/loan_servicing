@@ -1,0 +1,23 @@
+# Secrets - never commit (JWT secret, AWS keys, LLM API keys)
+.env
+
+# Python virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# SQLite database - recreated by running `python database.py`
+*.db
+
+# Generated files (loan agreement PDFs, Chroma vector store)
+agreements/
+chroma_db/
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+
+# Editor / OS files
+.vscode/
+.DS_Store

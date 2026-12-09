@@ -3,11 +3,17 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+# Literal = only these exact values are allowed. Anything else fails validation, both
+# for data coming in (e.g. ?status=FOO -> 422 error) and data read from the database.
 LoanStatus = Literal["ACTIVE", "CLOSED"]
 EmiStatus = Literal["PAID", "DUE", "OVERDUE"]
 
+# Fields typed as `date` accept SQLite's "2025-08-15" text and convert it to a real
+# Python date automatically. In JSON responses they're turned back into "2025-08-15".
+
 
 class LoanSummary(BaseModel):
+    """A loan from the loans table + figures calculated from its EMI schedule."""
     loan_number: str
     customer_id: int
     loan_type: str
@@ -45,7 +51,7 @@ class OverdueEmi(BaseModel):
 
 
 class PaymentRequest(BaseModel):
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0)   # gt=0: must be greater than 0, otherwise a 422 error
 
 
 class PaymentResult(BaseModel):

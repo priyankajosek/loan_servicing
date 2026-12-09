@@ -12,6 +12,8 @@ from schemas.customer import Customer
 from schemas.loan import EmiInstallment, LoanSummary, OverdueEmi, PaymentResult
 
 
+# The service raises these simple errors; routes and chatbot tools decide what to do
+# with them (routes -> 404 / 400 HTTP errors, tools -> a message for the LLM).
 class NotFoundError(Exception):
     pass
 
@@ -20,8 +22,14 @@ class PaymentError(Exception):
     pass
 
 
+# Every function below opens its own connection and closes it when done.
+# Functions that can raise use try/finally so the connection is closed even on errors.
+
 def refresh_overdue_status(conn):
-    """Any EMI still DUE whose due date has passed becomes OVERDUE."""
+    """Any EMI still DUE whose due date has passed becomes OVERDUE.
+
+    There's no nightly job - this runs at the start of every read, so whoever
+    asks always sees up-to-date statuses."""
     conn.execute(
         "UPDATE emi_schedule SET status = 'OVERDUE' WHERE status = 'DUE' AND due_date < ?",
         (date.today().isoformat(),),
@@ -39,6 +47,10 @@ def get_customer(customer_id) -> Customer:
 
 
 def _get_loan_row(conn, customer_id, loan_number):
+    """Fetch a loan ONLY if it belongs to this customer - the main security check.
+    (The leading _ means "internal helper, only used inside this file".)"""
+    # Matching on BOTH loan_number and customer_id means another customer's loan
+    # is simply "not found"
     row = conn.execute(
         "SELECT * FROM loans WHERE loan_number = ? AND customer_id = ?",
         (loan_number, customer_id),
@@ -50,6 +62,11 @@ def _get_loan_row(conn, customer_id, loan_number):
 
 def _loan_summary(conn, loan) -> LoanSummary:
     """Loan details plus paid / outstanding / overdue figures."""
+    # SQL notes:
+    # - SUM(status = 'PAID') counts rows: in SQLite a comparison is 1 (true) or 0 (false)
+    # - SUM(CASE WHEN ... THEN x END) adds up x only for the matching rows
+    # - COALESCE(..., 0) turns NULL (no matching rows) into 0
+    # - outstanding_principal = principal of all EMIs not yet paid
     stats = conn.execute(
         """SELECT
              COALESCE(SUM(status = 'PAID'), 0)                       AS emis_paid,
@@ -97,6 +114,7 @@ def get_schedule(customer_id, loan_number, status=None) -> list[EmiInstallment]:
                         interest_part, balance_after, status, paid_on
                  FROM emi_schedule WHERE loan_id = ?"""
         params = [loan["id"]]
+        # Add the filter only if one was asked for (still using "?" - never f-strings)
         if status:
             sql += " AND status = ?"
             params.append(status.upper())
@@ -110,6 +128,8 @@ def get_overdues(customer_id) -> list[OverdueEmi]:
     """All overdue EMIs across the customer's loans."""
     conn = get_connection()
     refresh_overdue_status(conn)
+    # julianday() turns a date into a day number, so subtracting two gives days between them.
+    # The JOIN lets us filter EMIs by the loan's customer_id.
     rows = conn.execute(
         """SELECT l.loan_number, e.installment_no, e.due_date, e.emi_amount,
                   CAST(julianday('now') - julianday(e.due_date) AS INTEGER) AS days_past_due
@@ -131,11 +151,13 @@ def pay_next_emi(customer_id, loan_number, amount) -> PaymentResult:
         if loan["status"] == "CLOSED":
             raise PaymentError("This loan is already closed")
 
+        # The oldest unpaid EMI - so overdue EMIs are always paid off first
         emi = conn.execute(
             """SELECT * FROM emi_schedule WHERE loan_id = ? AND status != 'PAID'
                ORDER BY installment_no LIMIT 1""",
             (loan["id"],),
         ).fetchone()
+        # Compare rounded values: floats like 0.1 + 0.2 aren't exactly 0.3 in Python
         if round(amount, 2) != round(emi["emi_amount"], 2):
             raise PaymentError(f"Amount must be exactly {emi['emi_amount']} for EMI #{emi['installment_no']}")
 
@@ -148,13 +170,15 @@ def pay_next_emi(customer_id, loan_number, amount) -> PaymentResult:
         remaining = conn.execute(
             "SELECT COUNT(*) FROM emi_schedule WHERE loan_id = ? AND status != 'PAID'", (loan["id"],)
         ).fetchone()[0]
+        # That was the last EMI -> the loan is fully repaid
         if remaining == 0:
             conn.execute("UPDATE loans SET status = 'CLOSED' WHERE id = ?", (loan["id"],))
-        conn.commit()
+        conn.commit()   # save both updates together
 
         return PaymentResult(
             message=f"EMI #{emi['installment_no']} of {emi['emi_amount']} paid successfully",
             paid_on=today,
+            # Re-read the loan so the summary shows the figures AFTER this payment
             loan=_loan_summary(conn, _get_loan_row(conn, customer_id, loan_number)),
         )
     finally:

@@ -23,11 +23,18 @@ DOC_PATHS  = [
     os.path.join(RBI_DIR, "rbi_rules_summary.md"),
 ]
 
+# Chunk size is in characters. 600 fits within what the embedding model reads
+# (it ignores text beyond ~256 tokens, roughly 1,000 characters).
+# The overlap repeats the last 100 characters at the start of the next chunk, so a
+# sentence cut at a chunk boundary still appears whole in one of the two chunks.
 CHUNK_SIZE    = 600
 CHUNK_OVERLAP = 100
 
 
 def get_splitter(path: str):
+    """Pick how to split a file. The splitter tries the separators in order: first
+    paragraphs, then lines, then sentences, then words - so it cuts at the most
+    natural place that keeps each chunk under CHUNK_SIZE."""
     if path.endswith(".md"):
         # Splits at headings (##, ###) first, so summary sections stay together
         return RecursiveCharacterTextSplitter.from_language(
@@ -74,6 +81,8 @@ def main():
     Chroma(collection_name=COLLECTION, embedding_function=embeddings,
            persist_directory=CHROMA_DIR).delete_collection()
 
+    # from_documents embeds every chunk (text -> vector) and saves the vectors, text and
+    # metadata to disk in chroma_db/. This is the slow step (a few seconds per 100 chunks).
     db = Chroma.from_documents(
         chunks,
         embeddings,

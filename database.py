@@ -17,14 +17,24 @@ TODAY = date.today()
 def get_connection():
     """Open a connection where rows behave like dicts (row["name"])."""
     conn = sqlite3.connect(DB_PATH)
+    # Without this, rows come back as plain tuples and you'd write row[1] instead of row["name"].
+    # It also lets us do dict(row), which is how rows are turned into Pydantic models.
     conn.row_factory = sqlite3.Row
+    # SQLite ignores REFERENCES (foreign keys) unless this is switched on for each connection
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 # ---------------------------------------------------------------- tables
+#
+#   customers 1 ──< loans 1 ──< emi_schedule
+#   (one customer has many loans, one loan has many EMI rows)
+#
+# Dates are stored as TEXT in YYYY-MM-DD format - SQLite has no DATE type, and this
+# format sorts and compares correctly as text (e.g. due_date < '2026-12-08').
 
 def create_tables(conn):
+    # IF NOT EXISTS makes this safe to run every time the app starts
     conn.executescript("""
     CREATE TABLE IF NOT EXISTS customers (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,16 +77,19 @@ def create_tables(conn):
 
 def calculate_emi(principal, annual_rate, months):
     """Standard reducing-balance EMI formula: P*r*(1+r)^n / ((1+r)^n - 1)."""
-    r = annual_rate / 12 / 100
+    r = annual_rate / 12 / 100   # monthly interest rate as a fraction, e.g. 12% p.a. -> 0.01
     emi = principal * r * (1 + r) ** months / ((1 + r) ** months - 1)
     return round(emi, 2)
 
 
 def add_months(d, months):
     """Same day-of-month, `months` later (capped at 28 to stay valid)."""
+    # Work in 0-based months so // and % roll over into the next year correctly,
+    # e.g. November (10) + 3 months = 13 -> year + 1, month 1 (February)
     month = d.month - 1 + months
     year = d.year + month // 12
     month = month % 12 + 1
+    # Day 28 exists in every month, so a loan disbursed on the 31st won't crash in February
     return date(year, month, min(d.day, 28))
 
 
@@ -87,6 +100,8 @@ def build_schedule(principal, annual_rate, months, first_due):
     balance = principal
     rows = []
     for n in range(1, months + 1):
+        # "Reducing balance": interest is charged only on the principal still unpaid,
+        # so early EMIs are mostly interest and later EMIs are mostly principal
         interest = round(balance * r, 2)
         principal_part = round(emi - interest, 2)
         if n == months:                       # last EMI clears any rounding left
@@ -112,6 +127,8 @@ CUSTOMERS = [
     ("Mohammed Irfan", "9988776655", "irfan.m@example.com", "CDEPI9012H", "Hyderabad"),
 ]
 
+# `customer` is the customer's id - the position in CUSTOMERS above (1 = Ravi, 2 = Anita, 3 = Mohammed).
+# `missed_emis` = how many of the most recent past-due EMIs to leave unpaid (OVERDUE) for testing.
 LOANS = [
     # loan_no,       customer, type,          principal, rate, months, disbursed,         missed_emis
     ("PFL-PL-1001", 1, "Personal",       300000, 14.5, 36, date(2025, 3, 5),  0),
@@ -122,6 +139,8 @@ LOANS = [
 
 
 def seed_data(conn):
+    """Insert the sample customers, loans and EMI schedules (only into an empty database)."""
+    # Don't insert the sample data twice. To start fresh, delete loans.db and run again.
     if conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] > 0:
         print("Data already present - skipping seed.")
         return
@@ -132,6 +151,7 @@ def seed_data(conn):
     )
 
     for loan_no, cust_id, loan_type, principal, rate, months, disbursed, missed in LOANS:
+        # First EMI is due one month after disbursal
         schedule = build_schedule(principal, rate, months, add_months(disbursed, 1))
 
         # EMIs due on or before today are PAID, except the last `missed` ones (OVERDUE)
@@ -147,6 +167,8 @@ def seed_data(conn):
 
         status = "CLOSED" if all(r["status"] == "PAID" for r in schedule) else "ACTIVE"
 
+        # The "?" placeholders let sqlite3 insert the values safely (no SQL injection).
+        # Never build SQL with f-strings from user input.
         cur = conn.execute(
             """INSERT INTO loans (loan_number, customer_id, loan_type, principal,
                interest_rate, tenure_months, emi_amount, disbursed_on, status)
@@ -154,8 +176,9 @@ def seed_data(conn):
             (loan_no, cust_id, loan_type, principal, rate, months,
              calculate_emi(principal, rate, months), disbursed.isoformat(), status),
         )
-        loan_id = cur.lastrowid
+        loan_id = cur.lastrowid   # the id SQLite just gave the new loan row
 
+        # executemany = run the same INSERT once for each EMI row in the list
         conn.executemany(
             """INSERT INTO emi_schedule (loan_id, installment_no, due_date, emi_amount,
                principal_part, interest_part, balance_after, status, paid_on)
@@ -165,7 +188,7 @@ def seed_data(conn):
               r["status"], r["paid_on"]) for r in schedule],
         )
 
-    conn.commit()
+    conn.commit()   # nothing is saved to the file until commit()
     print("Sample data inserted.")
 
 

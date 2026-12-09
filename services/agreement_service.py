@@ -74,8 +74,10 @@ VEHICLE_REPOSSESSION_CLAUSE = (
 # ---------------------------------------------------------------- helpers
 
 def rs(amount):
-    """Format money Indian style: 1234567.5 -> 'Rs. 12,34,567.50'."""
+    """Format money Indian style: 1234567.5 -> 'Rs. 12,34,567.50'.
+    ("Rs." because the built-in PDF fonts can't draw the rupee sign.)"""
     whole, paise = f"{amount:.2f}".split(".")
+    # Indian grouping: the last 3 digits together, then groups of 2 (lakh, crore...)
     last3, rest = whole[-3:], whole[:-3]
     groups = []
     while rest:
@@ -92,9 +94,12 @@ def fmt_date(iso_or_date):
 def calculate_apr(net_amount, emi, months):
     """Annual Percentage Rate: the yearly rate at which the EMIs repay the amount
     actually received (loan minus fees). Found by trial (bisection)."""
+    # Today's value of all future EMIs at monthly rate r. A higher r gives a lower value.
     def present_value(r):
         return emi * (1 - (1 + r) ** -months) / r
 
+    # There's no direct formula for r, so we guess: try the middle of [low, high], then
+    # keep whichever half contains the answer. After 100 halvings it's very precise.
     low, high = 0.000001, 1.0
     for _ in range(100):
         mid = (low + high) / 2
@@ -135,6 +140,9 @@ def _loan_figures(loan, terms):
 # ---------------------------------------------------------------- clauses
 
 def build_clauses(loan, terms, fee, first_emi_date):
+    """The 16 terms and conditions as (title, text) pairs, with this loan's numbers
+    filled in. Used by BOTH the PDF and get_agreement_text(), so they always match.
+    The wording follows the RBI rules in rbi_docs/ (paragraph numbers in the summary)."""
     gst = GST_RATE
     return [
         ("1. Definitions",
@@ -245,6 +253,8 @@ def build_clauses(loan, terms, fee, first_emi_date):
 
 # ---------------------------------------------------------------- PDF
 
+# fpdf2 calls header() and footer() automatically on every new page, so the company
+# letterhead and page numbers appear on all pages without extra code.
 class AgreementPDF(FPDF):
     def header(self):
         self.set_font("Helvetica", "B", 13)
@@ -257,8 +267,9 @@ class AgreementPDF(FPDF):
         self.ln(5)
 
     def footer(self):
-        self.set_y(-12)
+        self.set_y(-12)   # 12 mm from the bottom of the page
         self.set_font("Helvetica", "I", 8)
+        # {nb} is replaced with the total page count when the PDF is saved (see alias_nb_pages)
         self.cell(0, 5, f"Page {self.page_no()}/{{nb}}  -  This is a sample document for a fictional NBFC.",
                   align="C")
 
@@ -269,6 +280,7 @@ class AgreementPDF(FPDF):
 
     def paragraph(self, text, bold=False):
         self.set_font("Helvetica", "B" if bold else "", 9)
+        # multi_cell wraps long text over several lines; width 0 = full page width
         self.multi_cell(0, 4.6, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
 
@@ -281,8 +293,8 @@ def create_agreement_pdf(loan_number):
     apr, total_interest = f["apr"], f["total_interest"]
 
     pdf = AgreementPDF()
-    pdf.alias_nb_pages()
-    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.alias_nb_pages()                            # enables {nb} (total pages) in the footer
+    pdf.set_auto_page_break(auto=True, margin=15)   # start a new page automatically when full
     pdf.add_page()
 
     pdf.set_font("Helvetica", "B", 14)
@@ -347,7 +359,8 @@ def create_agreement_pdf(loan_number):
     pdf.cell(95, 5, f"Date: {fmt_date(disbursed)}")
     pdf.cell(95, 5, f"Date: {fmt_date(disbursed)}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    # Annexure A: original repayment schedule
+    # Annexure A: the ORIGINAL repayment schedule, as agreed at disbursal. Built fresh
+    # (not read from the database) so it never shows payment status.
     pdf.add_page()
     pdf.heading("Annexure A - Repayment Schedule")
     pdf.set_font("Helvetica", "", 8)
@@ -369,6 +382,8 @@ def create_agreement_pdf(loan_number):
 
 def get_agreement_path(loan_number):
     """Return the PDF path, creating the PDF first if it does not exist yet."""
+    # PDFs are made on demand and then reused. After changing clause wording, delete
+    # the old PDFs or run `python -m services.agreement_service` to rebuild them.
     path = AGREEMENTS_DIR / f"{loan_number}.pdf"
     if not path.exists():
         path = create_agreement_pdf(loan_number)

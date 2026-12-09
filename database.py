@@ -7,8 +7,10 @@ Run this file once to create loans.db with sample data:
 
 import sqlite3
 from datetime import date
+from pathlib import Path
 
-DB_PATH = "loans.db"
+# Absolute path so the same database is used whatever folder you run from
+DB_PATH = Path(__file__).resolve().parent / "loans.db"
 TODAY = date.today()
 
 

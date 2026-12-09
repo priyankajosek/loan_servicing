@@ -29,3 +29,5 @@ uvicorn[standard]
 # Intel Mac: newest versions have no prebuilt wheels and fail to compile
 cryptography==48.0.1
 bcrypt==5.0.0
+requests
+beautifulsoup4

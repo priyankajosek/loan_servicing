@@ -1,12 +1,13 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 
 from routes.dependencies import get_current_customer_id
 from schemas.customer import Customer
 from schemas.loan import (EmiInstallment, EmiStatus, LoanSummary, OverdueEmi,
                           PaymentRequest, PaymentResult)
-from services import loan_service
+from services import agreement_service, loan_service
 
 router = APIRouter(tags=["Customer & Loans"])
 
@@ -57,3 +58,13 @@ def pay_emi(loan_number: str, body: PaymentRequest, customer_id: int = Depends(g
         raise HTTPException(status_code=404, detail=str(e))
     except loan_service.PaymentError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/loans/{loan_number}/agreement", response_class=FileResponse)
+def download_agreement(loan_number: str, customer_id: int = Depends(get_current_customer_id)):
+    try:
+        loan_service.get_loan(customer_id, loan_number)  # 404 if not this customer's loan
+    except loan_service.NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    path = agreement_service.get_agreement_path(loan_number)
+    return FileResponse(path, media_type="application/pdf", filename=f"{loan_number}.pdf")

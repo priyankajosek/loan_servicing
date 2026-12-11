@@ -152,7 +152,16 @@ def build_tools(customer_id: int):
 
 
 def chat(customer_id: int, message: str) -> str:
-    """Send one message to the agent and return its reply.
+    """Send one message to the agent and return its reply (used by POST /chat)."""
+    return run_agent(customer_id, message)["reply"]
+
+
+def run_agent(customer_id: int, message: str, thread_id: str | None = None) -> dict:
+    """Send one message to the agent. Returns the reply AND the names of the tools the
+    agent called for this message - the evals (evals/run_agent.py) need both.
+
+    thread_id defaults to the customer's own conversation; evals pass a separate one
+    so they never mix with (or pollute) a customer's real chat history.
 
     What happens inside agent.invoke():
       1. Gemini gets the system prompt + conversation history + the new message.
@@ -160,6 +169,7 @@ def chat(customer_id: int, message: str) -> str:
       3. If it asks for tools, LangChain runs them and sends the results back to Gemini.
       4. Steps 2-3 repeat until Gemini writes a final answer.
     """
+    thread_id = thread_id or f"customer-{customer_id}"
     customer = loan_service.get_customer(customer_id)
 
     # A new agent is created on every request because the tools are tied to this
@@ -175,13 +185,22 @@ def chat(customer_id: int, message: str) -> str:
         # Only the NEW message is sent; earlier messages are loaded from memory
         {"messages": [{"role": "user", "content": message}]},
         # thread_id picks which conversation to continue - one per customer
-        config={"configurable": {"thread_id": f"customer-{customer_id}"}},
+        config={"configurable": {"thread_id": thread_id}},
     )
     # result["messages"] is the whole conversation, including tool calls and tool
     # results. The last message is Gemini's final answer; .text gives just its text.
-    return result["messages"][-1].text
+    messages = result["messages"]
+
+    # Tools called for THIS message = tool calls after the last human message
+    # (earlier ones belong to previous turns of the conversation)
+    last_human = max(i for i, m in enumerate(messages) if m.type == "human")
+    tools_called = [call["name"]
+                    for m in messages[last_human:] if m.type == "ai"
+                    for call in m.tool_calls]
+
+    return {"reply": messages[-1].text, "tools_called": tools_called}
 
 
-def reset_chat(customer_id: int):
-    """Delete this customer's conversation history."""
-    memory.delete_thread(f"customer-{customer_id}")
+def reset_chat(customer_id: int, thread_id: str | None = None):
+    """Delete a conversation's history (the customer's own thread by default)."""
+    memory.delete_thread(thread_id or f"customer-{customer_id}")

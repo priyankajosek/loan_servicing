@@ -1,0 +1,86 @@
+[
+  {
+    "id": "R01",
+    "collection": "rbi",
+    "question": "Can the recovery agent call me at 9 pm?",
+    "expected_text": ["7:00 p.m."]
+  },
+  {
+    "id": "R02",
+    "collection": "rbi",
+    "question": "When does my loan become an NPA?",
+    "expected_text": ["more than 90 days"]
+  },
+  {
+    "id": "R03",
+    "collection": "rbi",
+    "question": "Can penal charges be added to my interest rate?",
+    "expected_text": ["penal interest"]
+  },
+  {
+    "id": "R04",
+    "collection": "rbi",
+    "question": "Is there a penalty for prepaying a floating rate loan?",
+    "expected_text": ["floating rate", "pre-payment"]
+  },
+  {
+    "id": "R05",
+    "collection": "rbi",
+    "question": "How many days does the lender have to return my documents after I close the loan?",
+    "expected_text": ["30 days"]
+  },
+  {
+    "id": "R06",
+    "collection": "rbi",
+    "question": "What compensation do I get if my property documents are returned late?",
+    "expected_text": ["5,000"]
+  },
+  {
+    "id": "R07",
+    "collection": "rbi",
+    "question": "What must the Key Facts Statement include?",
+    "expected_text": ["Annual Percentage Rate"]
+  },
+  {
+    "id": "F01",
+    "collection": "faq",
+    "question": "How do I change the bank account for my EMI auto debit?",
+    "expected_text": ["new NACH mandate"]
+  },
+  {
+    "id": "F02",
+    "collection": "faq",
+    "question": "I paid my EMI yesterday but the app still shows it as unpaid",
+    "expected_text": ["reference number"]
+  },
+  {
+    "id": "F03",
+    "collection": "faq",
+    "question": "What is the bounce charge?",
+    "expected_text": ["Rs. 500"]
+  },
+  {
+    "id": "F04",
+    "collection": "faq",
+    "question": "How do I get my loan account statement?",
+    "expected_text": ["statement is emailed"]
+  },
+  {
+    "id": "F05",
+    "collection": "faq",
+    "question": "I lost my phone and can't access my registered mobile number",
+    "expected_text": ["in-person verification"]
+  },
+  {
+    "id": "F06",
+    "collection": "faq",
+    "question": "Will your staff ever ask me for my OTP?",
+    "expected_text": ["Never"]
+  },
+  {
+    "id": "F07",
+    "collection": "faq",
+    "question": "What are your customer care timings?",
+    "expected_text": ["9:00 AM to 7:00 PM"]
+  }
+]

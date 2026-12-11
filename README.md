@@ -192,7 +192,7 @@ uvicorn main:app --reload
 
 - *Anita:* "Do I have overdues, what penal charges apply, and is that allowed by RBI?" – multi-tool
 - *Anita:* "Can your agent call me at 9 pm?" – RBI RAG
-- *Ravi:* "What's my foreclosure charge?" – two loans, so the bot should ask which one
+- *Ravi:* "What's my foreclosure charge on my personal loan?" – name the loan type so the bot uses the correct agreement; Ravi also has a closed two-wheeler loan
 - *Ravi:* "I closed my bike loan – when do I get my RC back?" – agreement + FAQ
 - *Ravi:* "Show me loan PFL-BL-1003" – another customer's loan → "not found"
 
